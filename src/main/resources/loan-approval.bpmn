@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_LoanApproval"
+                  targetNamespace="http://example.com/bpmn/loan-approval"
+                  exporter="Camunda Modeler"
+                  exporterVersion="5.28.0">
+
+  <bpmn:process id="loan-approval" name="Loan Approval Process" isExecutable="true" camunda:historyTimeToLive="P30D">
+
+    <bpmn:startEvent id="start-loan-application" name="Loan Application Received">
+      <bpmn:outgoing>flow-start-to-check</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:serviceTask id="check-credit" name="Check Credit Eligibility" camunda:delegateExpression="${checkCreditDelegate}">
+      <bpmn:incoming>flow-start-to-check</bpmn:incoming>
+      <bpmn:outgoing>flow-check-to-gateway</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:exclusiveGateway id="gateway-credit-decision" name="Credit &amp; Amount Decision" default="flow-auto-reject">
+      <bpmn:incoming>flow-check-to-gateway</bpmn:incoming>
+      <bpmn:outgoing>flow-auto-approve</bpmn:outgoing>
+      <bpmn:outgoing>flow-manual-review</bpmn:outgoing>
+      <bpmn:outgoing>flow-auto-reject</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="manual-loan-approval" name="Manual Loan Approval" camunda:assignee="admin">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="loanId" label="Loan ID" type="string">
+            <camunda:validation>
+              <camunda:constraint name="readonly" />
+            </camunda:validation>
+          </camunda:formField>
+          <camunda:formField id="customerId" label="Customer ID" type="string">
+            <camunda:validation>
+              <camunda:constraint name="readonly" />
+            </camunda:validation>
+          </camunda:formField>
+          <camunda:formField id="amount" label="Loan Amount" type="long">
+            <camunda:validation>
+              <camunda:constraint name="readonly" />
+            </camunda:validation>
+          </camunda:formField>
+          <camunda:formField id="riskLevel" label="Risk Level" type="string">
+            <camunda:validation>
+              <camunda:constraint name="readonly" />
+            </camunda:validation>
+          </camunda:formField>
+          <camunda:formField id="manuallyApproved" label="Approve Loan?" type="boolean" defaultValue="false" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>flow-manual-review</bpmn:incoming>
+      <bpmn:outgoing>flow-manual-to-gateway</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="gateway-manual-decision" name="Manual Approval Decision" default="flow-manual-reject">
+      <bpmn:incoming>flow-manual-to-gateway</bpmn:incoming>
+      <bpmn:outgoing>flow-manual-approve</bpmn:outgoing>
+      <bpmn:outgoing>flow-manual-reject</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:serviceTask id="disburse-loan" name="Disburse Loan" camunda:delegateExpression="${disburseLoanDelegate}">
+      <bpmn:incoming>flow-auto-approve</bpmn:incoming>
+      <bpmn:incoming>flow-manual-approve</bpmn:incoming>
+      <bpmn:outgoing>flow-disburse-to-end</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:serviceTask id="reject-loan" name="Reject Loan" camunda:delegateExpression="${rejectLoanDelegate}">
+      <bpmn:incoming>flow-auto-reject</bpmn:incoming>
+      <bpmn:incoming>flow-manual-reject</bpmn:incoming>
+      <bpmn:outgoing>flow-reject-to-end</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:endEvent id="end-loan-process" name="Loan Process Completed">
+      <bpmn:incoming>flow-disburse-to-end</bpmn:incoming>
+      <bpmn:incoming>flow-reject-to-end</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="flow-start-to-check" sourceRef="start-loan-application" targetRef="check-credit" />
+    <bpmn:sequenceFlow id="flow-check-to-gateway" sourceRef="check-credit" targetRef="gateway-credit-decision" />
+
+    <bpmn:sequenceFlow id="flow-auto-approve" name="Approved &amp; &lt;= 10M" sourceRef="gateway-credit-decision" targetRef="disburse-loan">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${approvedByRule == true &amp;&amp; amount &lt;= 10000000}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <bpmn:sequenceFlow id="flow-manual-review" name="Approved &amp; &gt; 10M" sourceRef="gateway-credit-decision" targetRef="manual-loan-approval">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${approvedByRule == true &amp;&amp; amount &gt; 10000000}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <bpmn:sequenceFlow id="flow-auto-reject" name="Rejected by Rule" sourceRef="gateway-credit-decision" targetRef="reject-loan" />
+
+    <bpmn:sequenceFlow id="flow-manual-to-gateway" sourceRef="manual-loan-approval" targetRef="gateway-manual-decision" />
+
+    <bpmn:sequenceFlow id="flow-manual-approve" name="Manually Approved" sourceRef="gateway-manual-decision" targetRef="disburse-loan">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${manuallyApproved == true}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <bpmn:sequenceFlow id="flow-manual-reject" name="Manually Rejected" sourceRef="gateway-manual-decision" targetRef="reject-loan" />
+
+    <bpmn:sequenceFlow id="flow-disburse-to-end" sourceRef="disburse-loan" targetRef="end-loan-process" />
+    <bpmn:sequenceFlow id="flow-reject-to-end" sourceRef="reject-loan" targetRef="end-loan-process" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_LoanApproval">
+    <bpmndi:BPMNPlane id="BPMNPlane_LoanApproval" bpmnElement="loan-approval">
+
+      <bpmndi:BPMNShape id="Shape_StartLoanApplication" bpmnElement="start-loan-application">
+        <dc:Bounds x="162" y="232" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="139" y="275" width="82" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_CheckCredit" bpmnElement="check-credit">
+        <dc:Bounds x="260" y="210" width="120" height="80" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_GatewayCreditDecision" bpmnElement="gateway-credit-decision" isMarkerVisible="true">
+        <dc:Bounds x="445" y="225" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="428" y="186" width="84" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_ManualLoanApproval" bpmnElement="manual-loan-approval">
+        <dc:Bounds x="580" y="210" width="120" height="80" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_GatewayManualDecision" bpmnElement="gateway-manual-decision" isMarkerVisible="true">
+        <dc:Bounds x="765" y="225" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="822" y="236" width="84" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_DisburseLoan" bpmnElement="disburse-loan">
+        <dc:Bounds x="890" y="80" width="120" height="80" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_RejectLoan" bpmnElement="reject-loan">
+        <dc:Bounds x="890" y="340" width="120" height="80" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_EndLoanProcess" bpmnElement="end-loan-process">
+        <dc:Bounds x="1092" y="232" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1076" y="275" width="69" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Edge_StartToCheck" bpmnElement="flow-start-to-check">
+        <di:waypoint x="198" y="250" />
+        <di:waypoint x="260" y="250" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_CheckToGateway" bpmnElement="flow-check-to-gateway">
+        <di:waypoint x="380" y="250" />
+        <di:waypoint x="445" y="250" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_AutoApprove" bpmnElement="flow-auto-approve">
+        <di:waypoint x="470" y="225" />
+        <di:waypoint x="470" y="120" />
+        <di:waypoint x="890" y="120" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="595" y="96" width="88" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_ManualReview" bpmnElement="flow-manual-review">
+        <di:waypoint x="495" y="250" />
+        <di:waypoint x="580" y="250" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="502" y="232" width="76" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_AutoReject" bpmnElement="flow-auto-reject">
+        <di:waypoint x="470" y="275" />
+        <di:waypoint x="470" y="380" />
+        <di:waypoint x="890" y="380" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="605" y="356" width="82" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_ManualToGateway" bpmnElement="flow-manual-to-gateway">
+        <di:waypoint x="700" y="250" />
+        <di:waypoint x="765" y="250" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_ManualApprove" bpmnElement="flow-manual-approve">
+        <di:waypoint x="790" y="225" />
+        <di:waypoint x="790" y="140" />
+        <di:waypoint x="890" y="140" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="798" y="160" width="88" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_ManualReject" bpmnElement="flow-manual-reject">
+        <di:waypoint x="790" y="275" />
+        <di:waypoint x="790" y="360" />
+        <di:waypoint x="890" y="360" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="798" y="315" width="86" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_DisburseToEnd" bpmnElement="flow-disburse-to-end">
+        <di:waypoint x="1010" y="120" />
+        <di:waypoint x="1110" y="120" />
+        <di:waypoint x="1110" y="232" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_RejectToEnd" bpmnElement="flow-reject-to-end">
+        <di:waypoint x="1010" y="380" />
+        <di:waypoint x="1110" y="380" />
+        <di:waypoint x="1110" y="268" />
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
