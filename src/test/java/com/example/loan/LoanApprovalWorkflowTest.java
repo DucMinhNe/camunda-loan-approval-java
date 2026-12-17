@@ -2,7 +2,9 @@ package com.example.loan;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.camunda.bpm.engine.RuntimeService;
 import org.camunda.bpm.engine.TaskService;
+import org.camunda.bpm.engine.runtime.ProcessInstance;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -11,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.util.HashMap;
 import java.util.Map;
 
 import static org.hamcrest.Matchers.empty;
@@ -33,6 +36,9 @@ class LoanApprovalWorkflowTest {
 
     @Autowired
     private TaskService taskService;
+
+    @Autowired
+    private RuntimeService runtimeService;
 
     @Test
     void autoApprovesAndDisbursesLoanWhenWithinLimit() throws Exception {
@@ -171,6 +177,27 @@ class LoanApprovalWorkflowTest {
 
         mockMvc.perform(get("/api/loans/{id}/status", "non-existent-id"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void rejectsProcessStartedDirectlyWithoutCustomerId() throws Exception {
+        Map<String, Object> variables = new HashMap<>();
+        variables.put("loanId", "LN-NULL-CUST-001");
+        variables.put("customerId", null);
+        variables.put("amount", 5_000_000L);
+
+        ProcessInstance instance = runtimeService.startProcessInstanceByKey(
+                "loan-approval",
+                "LN-NULL-CUST-001",
+                variables
+        );
+
+        mockMvc.perform(get("/api/loans/{id}/status", instance.getProcessInstanceId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.processState").value("COMPLETED"))
+                .andExpect(jsonPath("$.loanStatus").value("REJECTED"))
+                .andExpect(jsonPath("$.variables.approvedByRule").value(false))
+                .andExpect(jsonPath("$.variables.riskLevel").value("HIGH"));
     }
 
     private String extractProcessInstanceId(MvcResult result) throws Exception {
